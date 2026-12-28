@@ -6,6 +6,11 @@
 <meta name="claude:search" content="A US rainfall lookup. Type a town or ZIP code, or tap the map, and four rain-gauge tubes show how much rain fell there in the last 24 hours, last 7 days, last 30 days and year to date. Yellow page with blue gauges and a shaded precipitation map. Also called a rain totals or precipitation checker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Rainfall">
+<meta name="theme-color" content="#ffd42e">
 <link rel="stylesheet" href="style.css">
 </head><body>
 <header><div class="in">
@@ -28,6 +33,8 @@
 <ul class="key" id="key"></ul>
 </section>
 <section class="in" id="browse"><p>See <a href="cities/">rainfall pages for 500 cities</a>, with rain by month.</p></section>
+<section class="in" id="install"><h2>Keep it on your phone</h2>
+<p><b>iPhone:</b> open this site in Safari, tap Share, then Add to Home Screen. <b>Android:</b> open it in Chrome, tap the menu, then Add to Home screen. It opens full screen, like an app.</p></section>
 <section class="in about">
 <div><h3>Where the numbers come from</h3><p>NOAA’s <a href="https://registry.opendata.aws/noaa-mrms-pds/">Multi-Radar Multi-Sensor system</a>, which blends weather radar with rain gauges every hour. NOAA does not endorse this site. City locations are from <a href="https://www.geonames.org/">GeoNames</a>.</p></div>
 <div><h3>How exact they are</h3><p>Each number is an estimate averaged over a square about a mile and a half wide (about three miles in Alaska). Checked against 636 rain gauges in the lower 48 for 2026, about half of the year totals were within 10% and three quarters within 20%. Alaska often reads too high, and Hawaii’s wettest slopes can read far too low.</p></div>
@@ -186,6 +193,11 @@ $('map').addEventListener('click',e=>{
   go({name:nameFor(lat,lon),lat,lon});
 });
 if(window.top===window&&navigator.geolocation){$('here').hidden=false;$('here').onclick=()=>navigator.geolocation.getCurrentPosition(p=>go({name:nameFor(p.coords.latitude,p.coords.longitude),lat:p.coords.latitude,lon:p.coords.longitude}),()=>say('Your browser did not share your location. Type a town or ZIP code instead.'))}
+
+// Opened from the Home Screen, the page can sit in memory for days, so reload old totals.
+const opened=Date.now();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-opened>36e5&&!$('q').value)location.reload()});
+if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)$('install').hidden=true;
 
 drawTubes();
 (async()=>{

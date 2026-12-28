@@ -105,6 +105,11 @@ def page(path, depth, title, about, body):
 <meta name="description" content="{escape(about)}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 {canon}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="manifest" href="{up}manifest.webmanifest">
+<link rel="icon" href="{up}favicon.png">
+<link rel="apple-touch-icon" href="{up}icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Rainfall">
+<meta name="theme-color" content="#ffd42e">
 <link rel="stylesheet" href="{up}style.css">
 </head><body>
 {body.replace('{up}', up)}

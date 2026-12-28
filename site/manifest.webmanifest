@@ -1,0 +1,16 @@
+{
+  "name": "USA Rainfall Totals",
+  "short_name": "Rainfall",
+  "description": "How much rain fell in any US town in the last 24 hours, 7 days, 30 days and year to date.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffd42e",
+  "theme_color": "#ffd42e",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
