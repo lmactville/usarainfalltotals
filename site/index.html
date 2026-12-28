@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>USA Rainfall Totals: rain in the last 24 hours, 7 days, 30 days and this year</title>
+<meta name="description" content="Type any US town or ZIP code to see how much rain fell there in the last 24 hours, 7 days, 30 days and year to date.">
+<link rel="canonical" href="https://usarainfalltotals.com/">
+<meta name="claude:search" content="A US rainfall lookup. Type a town or ZIP code, or tap the map, and four rain-gauge tubes show how much rain fell there in the last 24 hours, last 7 days, last 30 days and year to date. Yellow page with blue gauges and a shaded precipitation map. Also called a rain totals or precipitation checker.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header><div class="in">
+<nav><b>USA Rainfall Totals</b></nav>
+<h1 id="title">How much rain fell near you</h1>
+<p id="when">Loading rainfall data…</p>
+<p id="note" role="status"></p>
+<p id="more" hidden><a></a></p>
+<div class="bar">
+<div class="find"><input id="q" type="search" placeholder="Town or ZIP code" aria-label="Town or ZIP code" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list"><ul id="list" role="listbox" aria-label="Matching places" hidden></ul></div>
+<button id="here" hidden>Use my location</button>
+<div class="set" id="units" role="group" aria-label="Units"></div>
+</div>
+<div class="tubes" id="tubes"></div>
+</div></header>
+<main><section class="in">
+<div class="maphead"><h2>Pick a spot on the map</h2><div class="set" id="regions" role="group" aria-label="Map area"></div></div>
+<div class="set" id="periods" role="group" aria-label="Map period"></div>
+<div id="map"><img id="shade" alt=""><svg preserveAspectRatio="none" aria-hidden="true"><path/></svg><div id="pin" hidden></div></div>
+<ul class="key" id="key"></ul>
+</section>
+<section class="in" id="browse"><p>See <a href="cities/">rainfall pages for 500 cities</a>, with rain by month.</p></section>
+<section class="in about">
+<div><h3>Where the numbers come from</h3><p>NOAA’s <a href="https://registry.opendata.aws/noaa-mrms-pds/">Multi-Radar Multi-Sensor system</a>, which blends weather radar with rain gauges every hour. NOAA does not endorse this site. City locations are from <a href="https://www.geonames.org/">GeoNames</a>.</p></div>
+<div><h3>How exact they are</h3><p>Each number is an estimate averaged over a square about a mile and a half wide (about three miles in Alaska). Checked against 636 rain gauges in the lower 48 for 2026, about half of the year totals were within 10% and three quarters within 20%. Alaska often reads too high, and Hawaii’s wettest slopes can read far too low.</p></div>
+<div><h3>Snow and the new year</h3><p>Snow counts as the water it melts to, not its depth. Year to date starts at midnight Central time on January 1.</p></div>
+</section></main>
+<footer class="in"><p><a href="privacy/">Privacy</a></p></footer>
+<script>
+{
+const $=i=>document.getElementById(i);
+const PERIODS=['Last 24 hours','Last 7 days','Last 30 days','Year to date'];
+const AREAS={conus:'Lower 48',alaska:'Alaska',hawaii:'Hawaii',pr:'Puerto Rico and USVI'};
+const START={name:'Seattle, WA',lat:47.6062,lon:-122.3321};
+const store={get(k){try{return JSON.parse(localStorage.getItem('rain-'+k))}catch{return null}},set(k,v){try{localStorage.setItem('rain-'+k,JSON.stringify(v))}catch{}}};
+let meta,zips=[],towns=[],place=store.get('place')||START,unit=store.get('unit')==='mm'?'mm':'in',period=0,area='conus',shown=null,matches=[],active=-1,turn=0;
+const tiles=new Map(),cityPages=new Map();
+
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function say(text){$('note').textContent=text}
+function amount(mm){
+  if(unit==='mm')return mm<=0?'0':mm<1?mm.toFixed(1):Math.round(mm).toLocaleString();
+  const v=mm/25.4;return v<=0?'0':v<.01?'<0.01':v.toFixed(v<100?2:1);
+}
+
+// ---- rainfall lookup
+function regionAt(lat,lon){return Object.keys(AREAS).find(k=>{const[w,s,e,n]=meta.regions[k].box;return lon>=w&&lon<e&&lat>s&&lat<=n})}
+function tile(name,key){
+  const id=name+'-'+key;
+  if(!tiles.has(id))tiles.set(id,(async()=>{
+    if(!meta.regions[name].tiles.includes(key))return null;
+    const res=await fetch(`data/${id}.json`);
+    if(!res.ok)throw new Error('tile '+res.status);
+    const raw=Uint8Array.from(atob((await res.json()).z),c=>c.charCodeAt(0));
+    const buf=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+    return new DataView(buf);
+  })().catch(e=>{tiles.delete(id);throw e}));
+  return tiles.get(id);
+}
+// Rain in mm for each period at one grid square; null where there is no data.
+async function cell(name,row,col){
+  const T=meta.tile;
+  if(row<0||col<0)return null;
+  const d=await tile(name,Math.floor(row/T)+'-'+Math.floor(col/T));
+  if(!d)return null;
+  const at=(row%T)*T+col%T;
+  const v=meta.units.map((u,i)=>{const n=d.getUint16(2*(i*T*T+at),true);return n===meta.nodata?null:n*u});
+  return v.every(x=>x===null)?null:v;
+}
+async function lookup(lat,lon){
+  const name=regionAt(lat,lon);
+  if(!name)return null;
+  const{box:[w,,,n],cell:size}=meta.regions[name];
+  const row=Math.floor((n-lat)/size),col=Math.floor((lon-w)/size);
+  const here=await cell(name,row,col);
+  if(!here)return null;
+  const low=[...here],high=[...here],dy=5/69,dx=dy/Math.cos(lat*Math.PI/180);
+  const jobs=[];
+  for(let r=-Math.floor(dy/size);r<=dy/size;r++)for(let c=-Math.floor(dx/size);c<=dx/size;c++)
+    if((r*size/dy)**2+(c*size/dx)**2<=1)jobs.push(cell(name,row+r,col+c));
+  for(const v of await Promise.all(jobs))v?.forEach((x,i)=>{if(x!==null){low[i]=low[i]===null?x:Math.min(low[i],x);high[i]=high[i]===null?x:Math.max(high[i],x)}});
+  return{name,here,low,high};
+}
+
+// ---- drawing
+function drawTubes(){
+  const steps=unit==='mm'?[20,50,100,200,500,1000,2000,4000,8000,16000]:[1,2,4,10,20,40,100,200,400,800];
+  $('tubes').replaceChildren(...PERIODS.map((label,i)=>{
+    const mm=shown?.here[i]??null,v=mm===null?0:unit==='mm'?mm:mm/25.4;
+    const top=steps.find(s=>s*.95>=v)||steps.at(-1),glass=el('div',{className:'glass'}),fill=el('div',{className:'fill'});
+    fill.style.height=Math.min(100,v/top*100)+'%';glass.append(fill);glass.setAttribute('aria-hidden','true');
+    for(const f of[.25,.5,.75]){if(Math.abs(v/top-f)<.05)continue;const t=el('span',{className:'tick'+(v/top>f?' wet':''),textContent:+(top*f).toFixed(2)});t.style.bottom=f*100+'%';glass.append(t)}
+    const near=shown&&mm!==null?`Within 5 miles: ${amount(shown.low[i])} to ${amount(shown.high[i])}`:'';
+    return el('div',{className:'tube'},glass,el('div',{},el('p',{className:'name',textContent:label}),
+      el('span',{className:'num',textContent:!shown?'–':mm===null?'No data':amount(mm)}),
+      el('span',{className:'unit',textContent:mm===null?'':unit==='mm'?'mm':'inches'}),el('p',{className:'near',textContent:near})));
+  }));
+}
+function drawMap(){
+  const m=meta.regions[area],[w,s,e,n]=m.box,box=$('map');
+  box.style.aspectRatio=(e-w)*Math.cos((n+s)/2*Math.PI/180)/(n-s);
+  $('shade').src=`data/map-${area}-${period}.png`;
+  $('shade').alt=`${PERIODS[period]} rainfall, ${AREAS[area]}`;
+  const svg=box.querySelector('svg');svg.setAttribute('viewBox',`0 0 ${m.outline.w} ${m.outline.h}`);svg.firstChild.setAttribute('d',m.outline.d);
+  const pin=$('pin');pin.hidden=regionAt(place.lat,place.lon)!==area;
+  pin.style.left=(place.lon-w)/(e-w)*100+'%';pin.style.top=(n-place.lat)/(n-s)*100+'%';
+  const f=x=>unit==='mm'?Math.round(x*25.4):x;
+  $('key').replaceChildren(...meta.colors.map((c,i)=>{const b=el('i');b.style.background=c;return el('li',{},b,(i?f(meta.bins[period][i]):'Any')+(i===meta.colors.length-1?'+ '+unit:''))}));
+  toggles();
+}
+function group(id,items,now,pick){$(id).replaceChildren(...items.map(([k,t])=>{const b=el('button',{textContent:t,onclick(){pick(k);$(id).querySelector('[aria-pressed=true]')?.focus()}});b.setAttribute('aria-pressed',k===now);return b}))}
+function toggles(){
+  group('units',[['in','Inches'],['mm','Millimeters']],unit,k=>{unit=k;store.set('unit',k);drawTubes();drawMap()});
+  group('periods',PERIODS.map((p,i)=>[i,p]),period,k=>{period=k;drawMap()});
+  group('regions',Object.entries(AREAS),area,k=>{area=k;drawMap()});
+}
+async function go(p){
+  const mine=++turn;say('');
+  let r;
+  try{r=await lookup(p.lat,p.lon)}catch{if(mine===turn)say('The rainfall data did not load. Check your connection and try again.');return}
+  if(mine!==turn)return;
+  if(!r){say('That spot is outside the area this site covers, so nothing changed.');return}
+  place=p;shown=r;area=r.name;store.set('place',p);
+  $('title').textContent=(p.name.startsWith('a spot')?'Rain at ':'Rain in ')+p.name;
+  drawTubes();drawMap();
+  const own=cityPages.get(plain(p.name.replace(/ \d{5}$/,''))),more=$('more');more.hidden=!own;
+  if(own){more.firstChild.href=own.url;more.firstChild.textContent=p.name.replace(/ \d{5}$/,'')+' rain by month'}
+}
+
+// ---- finding places
+function miles(a,b){const k=Math.PI/180,x=(a.lon-b.lon)*Math.cos((a.lat+b.lat)/2*k);return 69.1*Math.hypot(x,a.lat-b.lat)}
+function nameFor(lat,lon){
+  let best=null,d=1/0;for(const t of towns){const m=miles(t,{lat,lon});if(m<d){d=m;best=t}}
+  if(!best)return`${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+  return d<3?best.name:`a spot ${Math.round(d)} miles from ${best.name}`;
+}
+const STATES={alabama:'al',alaska:'ak',arizona:'az',arkansas:'ar',california:'ca',colorado:'co',connecticut:'ct',delaware:'de','district of columbia':'dc',florida:'fl',georgia:'ga',hawaii:'hi',idaho:'id',illinois:'il',indiana:'in',iowa:'ia',kansas:'ks',kentucky:'ky',louisiana:'la',maine:'me',maryland:'md',massachusetts:'ma',michigan:'mi',minnesota:'mn',mississippi:'ms',missouri:'mo',montana:'mt',nebraska:'ne',nevada:'nv','new hampshire':'nh','new jersey':'nj','new mexico':'nm','new york':'ny','north carolina':'nc','north dakota':'nd',ohio:'oh',oklahoma:'ok',oregon:'or',pennsylvania:'pa','rhode island':'ri','south carolina':'sc','south dakota':'sd',tennessee:'tn',texas:'tx',utah:'ut',vermont:'vt',virginia:'va',washington:'wa','west virginia':'wv',wisconsin:'wi',wyoming:'wy','puerto rico':'pr'};
+const plain=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f.']/g,'').replace(/[,\s-]+/g,' ').trim().replace(/^st /,'saint ').replace(/^ft /,'fort ').replace(/^mt /,'mount ');
+function search(text){
+  const q=plain(text);if(!q)return[];
+  if(/^\d+$/.test(q))return q.length<3?[]:zips.filter(z=>z.zip.startsWith(q)).slice(0,8);
+  let short=q;for(const[k,v]of Object.entries(STATES))if(q.endsWith(' '+k)){short=q.slice(0,-k.length)+v;break}
+  return towns.filter(t=>t.key.startsWith(q)||t.key.startsWith(short)).sort((a,b)=>(b.city===q)-(a.city===q)||b.n-a.n||a.key.localeCompare(b.key)).slice(0,8);
+}
+function drawList(){
+  const box=$('list'),q=$('q');
+  box.replaceChildren(...matches.map((m,i)=>{const li=el('li',{id:'m'+i,textContent:m.name,onpointerdown(e){e.preventDefault()},onclick(){choose(i)}});li.setAttribute('role','option');li.setAttribute('aria-selected',i===active);return li}));
+  box.hidden=!matches.length;q.setAttribute('aria-expanded',!!matches.length);
+  if(active>=0){q.setAttribute('aria-activedescendant','m'+active);$('m'+active).scrollIntoView({block:'nearest'})}else q.removeAttribute('aria-activedescendant');
+}
+function choose(i){const m=matches[i];matches=[];active=-1;drawList();$('q').value='';$('q').blur();go({name:m.name,lat:m.lat,lon:m.lon})}
+// Cities with a page use the same spot as that page, so their totals match.
+function loadPlaces(text,cities){
+  for(const[name,lat,lon,url]of cities)cityPages.set(plain(name),{lat,lon,url});
+  const by=new Map();
+  for(const line of text.trim().split('\n').slice(1)){
+    const[zip,city,st,lat,lon]=line.split(','),z={zip,name:`${city}, ${st} ${zip}`,lat:+lat,lon:+lon};zips.push(z);
+    const k=city+', '+st;if(!by.has(k))by.set(k,{name:k,key:plain(k),city:plain(city),pts:[]});by.get(k).pts.push(z);
+  }
+  // A town sits at the middle ZIP code of its list, so a stray one can't move it.
+  const at=n=>{const c=cityPages.get(plain(n));return c?{lat:c.lat,lon:c.lon}:{}};
+  const mid=a=>a.sort((x,y)=>x-y)[a.length>>1];
+  towns=[...by.values()].map(t=>({name:t.name,key:t.key,city:t.city,n:t.pts.length,lat:mid(t.pts.map(p=>p.lat)),lon:mid(t.pts.map(p=>p.lon)),...at(t.name)}));
+}
+
+$('q').addEventListener('input',()=>{matches=search($('q').value);active=matches.length?0:-1;drawList();say($('q').value.trim().length>3&&!matches.length&&towns.length?'No US town or ZIP code matches that. Try the ZIP code, or tap the map.':'')});
+$('q').addEventListener('keydown',e=>{
+  if(!matches.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();active=(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length;drawList()}
+  else if(e.key==='Enter'){e.preventDefault();choose(Math.max(0,active))}
+  else if(e.key==='Escape'){matches=[];active=-1;drawList()}
+});
+$('q').addEventListener('blur',()=>{matches=[];active=-1;drawList()});
+$('map').addEventListener('click',e=>{
+  if(!meta)return;
+  const b=$('map').getBoundingClientRect(),[w,s,x,n]=meta.regions[area].box;
+  const lon=w+(e.clientX-b.left)/b.width*(x-w),lat=n-(e.clientY-b.top)/b.height*(n-s);
+  go({name:nameFor(lat,lon),lat,lon});
+});
+if(window.top===window&&navigator.geolocation){$('here').hidden=false;$('here').onclick=()=>navigator.geolocation.getCurrentPosition(p=>go({name:nameFor(p.coords.latitude,p.coords.longitude),lat:p.coords.latitude,lon:p.coords.longitude}),()=>say('Your browser did not share your location. Type a town or ZIP code instead.'))}
+
+drawTubes();
+(async()=>{
+  try{
+    const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r};
+    const places=Promise.all([get('places.csv').then(r=>r.text()),get('cities.json').then(r=>r.json()).catch(()=>[])]).then(([t,c])=>loadPlaces(t,c)).catch(()=>say('Town search did not load. You can still tap the map.'));
+    meta=await(await get('data/meta.json')).json();
+    const end=new Date(meta.through),old=(Date.now()-end)/36e5;
+    $('when').textContent='Totals run through '+end.toLocaleString('en-US',{weekday:'long',month:'long',day:'numeric',hour:'numeric',timeZoneName:'short'})+(old>30?`, which was ${Math.round(old/24)>1?Math.round(old/24)+' days':'a day'} ago.`:'.');
+    await places;await go(place);
+  }catch{$('when').textContent='The rainfall data did not load. Reload the page to try again.'}
+})();
+}
+</script></body></html>

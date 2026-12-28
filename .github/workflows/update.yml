@@ -1,0 +1,45 @@
+name: Update rainfall
+on:
+  schedule:
+    - cron: "20 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: rainfall
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SITE_URL: https://usarainfalltotals.com
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    # Until the Cloudflare secrets are added, hourly runs stop at the first step.
+    steps:
+      - if: github.event_name == 'schedule' && env.HAS_TOKEN != 'true'
+        run: echo "SKIP=true" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        if: env.SKIP != 'true'
+      - uses: actions/setup-python@v7
+        if: env.SKIP != 'true'
+        with:
+          python-version: "3.13"
+      - if: env.SKIP != 'true'
+        run: pip install -r requirements.txt
+      # The running year total. A new key each run, so the newest is restored.
+      - uses: actions/cache@v6
+        if: env.SKIP != 'true'
+        with:
+          path: state
+          key: rain-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rain-
+      - if: env.SKIP != 'true'
+        run: python update.py
+      - uses: cloudflare/wrangler-action@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=usarainfalltotals --branch=main

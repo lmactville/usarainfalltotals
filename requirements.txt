@@ -1,0 +1,4 @@
+eccodes==2.51.0
+eccodeslib==2.50.2.38
+numpy==2.6.0
+pillow==13.0.0

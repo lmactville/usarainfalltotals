@@ -1,0 +1,8 @@
+state/
+__pycache__/
+*.tmp*
+# written by update.py
+site/*/
+site/cities.json
+site/sitemap.xml
+site/robots.txt
