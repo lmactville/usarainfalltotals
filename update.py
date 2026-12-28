@@ -271,12 +271,12 @@ def outline(name):
     for ring in rings(name):
         pts, last = [], None
         for x, y in ring:
-            p = (round((x - w) / size), round((n - y) / size))
+            p = (round((x - w) / size, 1), round((n - y) / size, 1))
             if p != last:
                 pts.append(p)
             last = p
         if len(pts) > 3:
-            parts.append("M" + "L".join(f"{x} {y}" for x, y in pts))
+            parts.append("M" + "L".join(f"{x:g} {y:g}" for x, y in pts))
     return {"w": 700, "h": round((n - s) / size, 1), "d": "".join(parts)}
 
 
