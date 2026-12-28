@@ -68,6 +68,9 @@ def grid(job):
     name, hours, when = job
     reg = REGIONS[name]
     raw = download(url(reg["src"], hours, when))
+    if raw is None and hours == 24:        # a missing file: the nearest hour is close enough
+        for shift in (-1, 1, -2, 2, -3, 3):
+            raw = raw or download(url(reg["src"], hours, when + timedelta(hours=shift)))
     if raw is None:
         return None
     g = eccodes.codes_new_from_message(raw)
