@@ -199,6 +199,10 @@ const opened=Date.now();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-opened>36e5&&!$('q').value)location.reload()});
 if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)$('install').hidden=true;
 
+// Pinch zoom enlarges the whole page; shrink the dot to match, so it hides less of the map.
+const view=window.visualViewport;
+view?.addEventListener('resize',()=>{$('pin').style.transform=`scale(${1/Math.max(1,view.scale)})`});
+
 drawTubes();
 (async()=>{
   try{
