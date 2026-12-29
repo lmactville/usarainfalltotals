@@ -34,10 +34,10 @@ NOTE = "A gauge in your yard can differ. Checked against 636 rain gauges in the 
 
 
 def river(st, state, slug):
-    """A link to the state's river levels. Puerto Rico has no river page. Florida's is still on its own site."""
+    """A link to the state's river levels. Puerto Rico has no river page."""
     if st == "PR":
         return ""
-    url = {"FL": "https://floridariverlevels.com/", "DC": "https://usariverlevels.com/washington-dc"}.get(st, f"https://usariverlevels.com/{slug}")
+    url = {"DC": "https://usariverlevels.com/washington-dc"}.get(st, f"https://usariverlevels.com/{slug}")
     name = "Washington, D.C." if st == "DC" else state
     return f'\n<section class="in"><h2>Rivers in {name}</h2>\n<p>See how high the water is now, and which gauges are flooding: <a href="{url}">{name} river levels</a>.</p></section>'
 

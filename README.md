@@ -28,5 +28,4 @@ City positions and populations come from GeoNames (CC BY 4.0) through `geonamesc
 the reason is in `pages.py`.
 
 Each state page links to that state's river levels on usariverlevels.com, which links
-back. Florida links to floridariverlevels.com until that site forwards to the new one;
-then drop the "FL" entry in `river()` in `pages.py`.
+back.
