@@ -26,3 +26,7 @@ City positions and populations come from GeoNames (CC BY 4.0) through `geonamesc
 `normals.json` holds each city's normal monthly rain (NOAA 1991-2020), written by
 `pick_normals.py`. Alaska, Hawaii and Puerto Rico are left out of the comparison;
 the reason is in `pages.py`.
+
+Each state page links to that state's river levels on usariverlevels.com, which links
+back. Florida links to floridariverlevels.com until that site forwards to the new one;
+then drop the "FL" entry in `river()` in `pages.py`.

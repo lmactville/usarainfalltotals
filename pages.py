@@ -32,6 +32,16 @@ NOTES = {
 NOTE = "A gauge in your yard can differ. Checked against 636 rain gauges in the lower 48 for 2026, about half of the year totals were within 10% and three quarters within 20%."
 
 
+
+def river(st, state, slug):
+    """A link to the state's river levels. Puerto Rico has no river page. Florida's is still on its own site."""
+    if st == "PR":
+        return ""
+    url = {"FL": "https://floridariverlevels.com/", "DC": "https://usariverlevels.com/washington-dc"}.get(st, f"https://usariverlevels.com/{slug}")
+    name = "Washington, D.C." if st == "DC" else state
+    return f'\n<section class="in"><h2>Rivers in {name}</h2>\n<p>See how high the water is now, and which gauges are flooding: <a href="{url}">{name} river levels</a>.</p></section>'
+
+
 def key(c):
     return c["st"] + "/" + c["slug"]
 
@@ -315,7 +325,7 @@ def build(t, data):
 <p class="when">Totals run through {clock(t, cities[0]['tz'])}.</p>
 </div></header>
 <main><section class="in">{lead}
-{table(rows, "Inches", extra)}</section></main>
+{table(rows, "Inches", extra)}</section>{river(st, state, slug)}</main>
 {note}"""
         page(f"{slug}/", 1, f"{state} rainfall totals by city, {(t - timedelta(hours=6)).year}", f"Rain in the last 24 hours, 7 days, 30 days and year to date for {len(cities)} {'place' if len(cities) == 1 else 'places'} in {state}" + (", compared with normal." if extra else "."), body,
              (("Cities", "cities/"), (state, f"{slug}/")))
