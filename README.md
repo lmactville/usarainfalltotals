@@ -22,3 +22,7 @@ state, and `cities/`. They are rebuilt on every run, so don't edit them by hand;
 `pick_cities.py` chose the cities. Set `SITE_URL` (such as https://example.com)
 when running `update.py` to also write `sitemap.xml`, `robots.txt` and canonical links.
 City positions and populations come from GeoNames (CC BY 4.0) through `geonamescache`.
+
+`normals.json` holds each city's normal monthly rain (NOAA 1991-2020), written by
+`pick_normals.py`. Alaska, Hawaii and Puerto Rico are left out of the comparison;
+the reason is in `pages.py`.

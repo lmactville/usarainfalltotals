@@ -12,6 +12,13 @@ HERE = Path(__file__).parent
 SITE = HERE / "site"
 STATE = HERE / "state"
 CITIES = json.loads((HERE / "cities.json").read_text())
+NORMALS = json.loads((HERE / "normals.json").read_text())
+# No "above or below normal" here: the estimates run too far from the gauges in
+# Alaska and Hawaii, and too few gauges were available to check Puerto Rico.
+UNCOMPARED = {"AK", "HI", "PR"}
+# Within this share of normal counts as near normal. Against 2026 gauges, a page
+# that said more than this above or below was on the right side 98% of the time.
+NEAR = .15
 PERIODS = ["Last 24 hours", "Last 7 days", "Last 30 days", "Year to date"]
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 FULL = ("January February March April May June July August September October "
@@ -78,6 +85,35 @@ def months(t, days, mm, ytd):
     return out
 
 
+def versus(c, t, mm):
+    """This year against normal: (normal so far in mm, "above" | "below" | "near"), or None."""
+    n = NORMALS.get(key(c))
+    if c["st"] in UNCOMPARED or not n or mm[3] is None:
+        return None
+    d = t - timedelta(hours=6)
+    length = ((d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day
+    part = (d.day - 1 + d.hour / 24) / length
+    normal = (sum(n["inches"][:d.month - 1]) + n["inches"][d.month - 1] * part) * 25.4
+    if normal < 2 * 25.4:                  # too early in the year, or too dry, to judge
+        return None
+    gap = mm[3] / normal - 1
+    return normal, "near" if abs(gap) <= NEAR else "above" if gap > 0 else "below"
+
+
+def apart(mm):
+    """A difference from normal, no more exact than the estimate deserves."""
+    v = abs(mm) / 25.4
+    s = f"{v:.0f}" if v >= 3 else f"{v:.1f}"
+    return f"about {s} inch{'' if s == '1' else 'es'}"
+
+
+def judged(c, mm, vs):
+    normal, side = vs
+    if side == "near":
+        return f"close to normal, which is {inches(normal, True)} by this date"
+    return f"{apart(mm[3] - normal)} {side} normal, which is {inches(normal, True)} by this date"
+
+
 def inches(mm, unit=False):
     if mm is None:
         return "No data"
@@ -96,9 +132,28 @@ def miles(a, b):
     return 3959 * math.hypot(x, math.radians(a["lat"] - b["lat"]))
 
 
-def page(path, depth, title, about, body):
+def crumbs(trail):
+    """Labels for search engines: where this page sits in the site."""
+    if not BASE:
+        return ""
+    items = [{"@type": "ListItem", "position": i, "name": n, "item": f"{BASE}/{p}"} for i, (n, p) in enumerate(trail, 1)]
+    data = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items}
+    return f'<script type="application/ld+json">{json.dumps(data, ensure_ascii=False)}</script>\n'
+
+
+def page(path, depth, title, about, body, trail=()):
     up = "../" * depth
-    canon = f'<link rel="canonical" href="{BASE}/{path}">\n' if BASE else ""
+    canon = f"""<link rel="canonical" href="{BASE}/{path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="USA Rainfall Totals">
+<meta property="og:title" content="{escape(title)}">
+<meta property="og:description" content="{escape(about)}">
+<meta property="og:url" content="{BASE}/{path}">
+<meta property="og:image" content="{BASE}/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+{crumbs((("USA Rainfall Totals", ""), *trail)) if trail else ""}""" if BASE else ""
     html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>{escape(title)} | USA Rainfall Totals</title>
@@ -135,27 +190,47 @@ def tubes(mm):
     return '<div class="tubes">' + "".join(out) + "</div>"
 
 
-def table(rows, first):
-    head = "".join(f'<th scope="col">{h}</th>' for h in (first, "24 hours", "7 days", "30 days", "This year"))
-    body = "".join(f'<tr><th scope="row">{name}</th>' + "".join(f"<td>{escape(inches(v))}</td>" for v in mm) + "</tr>"
-                   for name, mm in rows)
+def versus_cell(mm, vs):
+    if not vs:
+        return "–"
+    gap = (mm[3] - vs[0]) / 25.4
+    return "near" if vs[1] == "near" else f"{'+' if gap > 0 else '−'}{abs(gap):.{0 if abs(gap) >= 3 else 1}f}"
+
+
+def table(rows, first, extra=None):
+    names = (first, "24 hours", "7 days", "30 days", "This year") + (("From normal",) if extra else ())
+    head = "".join(f'<th scope="col">{h}</th>' for h in names)
+    body = "".join(f'<tr><th scope="row">{name}</th>' + "".join(f"<td>{escape(inches(v))}</td>" for v in mm)
+                   + (f"<td>{extra[i]}</td>" if extra else "") + "</tr>" for i, (name, mm) in enumerate(rows))
     return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
-def chart(ms, city):
-    top = max(m[2] for m in ms) or 1
+def chart(ms, c):
+    normal = None if c["st"] in UNCOMPARED else NORMALS.get(key(c), {}).get("inches")
+    top = max([m[2] for m in ms] + [n * 25.4 for n in normal or []]) or 1
     cols = "".join(
-        f'<li{" class=now" if now else ""}><span class="v">{v / 25.4:.1f}</span>'
-        f'<i style="height:{v / top * 160:.0f}px"></i><span>{MONTHS[m]}</span></li>' for m, y, v, now in ms)
-    return f'<ol class="months" aria-label="Inches of rain each month in {escape(city)}">{cols}</ol>'
+        f'<li{" class=now" if now else ""}><div class="bar1">'
+        f'<i style="height:{v / top * 160:.0f}px"></i>'
+        + (f'<b style="bottom:{normal[m] * 25.4 / top * 160:.0f}px"></b>' if normal else "")
+        + f'</div><span>{MONTHS[m]}</span><span class="v">{v / 25.4:.1f}</span>' + (f'<span class="n">{normal[m]:.1f}</span>' if normal else "") + "</li>"
+        for m, y, v, now in ms)
+    note = "The bar and bold number are what fell. The line and lighter number are normal for the full month." if normal else ""
+    return (f'<ol class="months" aria-label="Inches of rain each month in {escape(c["name"])}{", then the normal amount" if normal else ""}">{cols}</ol>'
+            f'<p class="small">Inches. {note} {FULL[ms[-1][0]]} is still under way.</p>')
 
 
-def story(c, mm, ms, near):
+def station(name):
+    """NOAA writes station names in capitals; states and directions stay that way."""
+    return " ".join(w if len(w) <= 3 and w not in ("FT", "ST", "NEW", "LOS", "SAN", "OAK", "BAY", "LAS", "DES", "RED", "EL", "LA") else w.title() for w in name.split())
+
+
+def story(c, mm, ms, near, vs):
     year = ms[-1][1]
     out = []
     done = [m for m in ms if m[1] == year and not m[3]]
     if mm[3] is not None:
-        out.append(f"{c['name']} has had {inches(mm[3], True)} of rain and melted snow so far in {year}.")
+        out.append(f"{c['name']} has had {inches(mm[3], True)} of rain and melted snow so far in {year}."
+                   + (f" That is {judged(c, mm, vs)}." if vs else ""))
     if len(done) >= 2:
         wet, dry = max(done, key=lambda m: m[2]), min(done, key=lambda m: m[2])
         out.append(f"The wettest full month was {FULL[wet[0]]}, with {inches(wet[2], True)}, and the driest was {FULL[dry[0]]}, with {inches(dry[2], True)}.")
@@ -189,10 +264,16 @@ def build(t, data):
         for c in cities:
             mm, ms = data[key(c)]
             near = [(o, data[key(o)][0], miles(c, o)) for o in
-                    sorted((o for o in CITIES if o is not c), key=lambda o: miles(c, o))[:5]]
+                    sorted((o for o in CITIES if o is not c and miles(c, o) < 300), key=lambda o: miles(c, o))[:5]]
             rows = [(f"<b>{escape(c['name'])}</b>", mm)] + [
                 (f'<a href="{{up}}{o["stateSlug"]}/{o["slug"]}/">{escape(o["name"])}, {o["st"]}</a> <small>{d:.0f} mi</small>', v)
                 for o, v, d in near]
+            vs = versus(c, t, mm)
+            n = NORMALS.get(key(c))
+            source = (f'<p class="small">We don’t compare {state} with normal, because we couldn’t confirm that these estimates are close enough to its rain gauges.</p>'
+                      if st in UNCOMPARED else
+                      f'<p class="small">Normal is the 1991–2020 average from NOAA’s station {escape(station(n["name"]))}, {n["miles"]:g} miles from the city center.</p>'
+                      if n else "")
             years = sorted({m[1] for m in ms})
             when = str(years[0]) if len(years) == 1 else f"{MONTHS[ms[0][0]]} {years[0]} to {MONTHS[ms[-1][0]]} {years[1]}"
             body = f"""<header><div class="in">
@@ -202,31 +283,42 @@ def build(t, data):
 {tubes(mm)}
 </div></header>
 <main><section class="in"><h2>Rain by month, {when}</h2>
-<p>{escape(story(c, mm, ms, near))}</p>
-{chart(ms, c['name'])}
-<p class="small">Inches. {FULL[ms[-1][0]]} is still under way.</p></section>
+<p>{escape(story(c, mm, ms, near, vs))}</p>
+{chart(ms, c)}
+{source}</section>
 <section class="in"><h2>{escape(c['name'])} and nearby cities</h2>
 {table(rows, "Inches")}</section></main>
 {note}"""
-            page(f"{slug}/{c['slug']}/", 2, f"{c['name']}, {st} rainfall totals: 24 hours, 7 days, 30 days, year to date",
-                 f"Rain in {c['name']}, {state}: {inches(mm[0], True)} in the last 24 hours, {inches(mm[1])} in 7 days, {inches(mm[2])} in 30 days and {inches(mm[3])} so far this year.", body)
+            year = ms[-1][1]
+            page(f"{slug}/{c['slug']}/", 2, f"{c['name']}, {st} rainfall {year}: last 24 hours, 30 days and " + ("vs normal" if vs else "year to date"),
+                 f"{c['name']}, {state} has had {inches(mm[3], True)} of rain so far in {year}" + (f", {judged(c, mm, vs)}" if vs else "")
+                 + f". Last 24 hours: {inches(mm[0])}. 7 days: {inches(mm[1])}. 30 days: {inches(mm[2])}.", body,
+                 (("Cities", "cities/"), (state, f"{slug}/"), (c["name"], f"{slug}/{c['slug']}/")))
             urls.append(f"{slug}/{c['slug']}/")
         rows = [(f'<a href="{c["slug"]}/">{escape(c["name"])}</a>', data[key(c)][0]) for c in cities]
+        sides = {c["slug"]: versus(c, t, data[key(c)][0]) for c in cities}
+        extra = [versus_cell(data[key(c)][0], sides[c["slug"]]) for c in cities] if any(sides.values()) else None
         known = [c for c in cities if data[key(c)][0][3] is not None]
         lead = ""
         if len(known) > 1:
             wet, dry = (f(known, key=lambda c: data[key(c)][0][3]) for f in (max, min))
             lead = (f"<p>Of these {len(known)} cities, {escape(wet['name'])} has had the most rain this year, {inches(data[key(wet)][0][3], True)}, "
                     f"and {escape(dry['name'])} the least, {inches(data[key(dry)][0][3], True)}.</p>")
+        judgedcount = [v[1] for v in sides.values() if v]
+        if len(judgedcount) > 1:
+            tally = [f"{judgedcount.count(k)} {'is' if judgedcount.count(k) == 1 else 'are'} {w}" for k, w in (("above", "above normal"), ("near", "close to normal"), ("below", "below normal")) if judgedcount.count(k)]
+            lead += (f"<p>Compared with a normal year to this date, {', '.join(tally[:-1]) + ' and ' if len(tally) > 1 else ''}{tally[-1]}. "
+                     "Close to normal means within 15%.</p>")
         body = f"""<header><div class="in">
 <nav><a href="{{up}}">USA Rainfall Totals</a> / <a href="{{up}}cities/">Cities</a></nav>
 <h1>Rain in {state}</h1>
 <p class="when">Totals run through {clock(t, cities[0]['tz'])}.</p>
 </div></header>
 <main><section class="in">{lead}
-{table(rows, "Inches")}</section></main>
+{table(rows, "Inches", extra)}</section></main>
 {note}"""
-        page(f"{slug}/", 1, f"{state} rainfall totals by city", f"Rain in the last 24 hours, 7 days, 30 days and year to date for {len(cities)} {'place' if len(cities) == 1 else 'places'} in {state}.", body)
+        page(f"{slug}/", 1, f"{state} rainfall totals by city, {(t - timedelta(hours=6)).year}", f"Rain in the last 24 hours, 7 days, 30 days and year to date for {len(cities)} {'place' if len(cities) == 1 else 'places'} in {state}" + (", compared with normal." if extra else "."), body,
+             (("Cities", "cities/"), (state, f"{slug}/")))
         urls.append(f"{slug}/")
     groups = "".join(
         f'<div><h2><a href="{{up}}{cs[0]["stateSlug"]}/">{s}</a></h2><p>' +
